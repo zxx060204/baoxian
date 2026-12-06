@@ -161,8 +161,8 @@ class EhuataiGroupAdapter:
                 for row in rows:
                     target = urljoin(page['url'], row['href'])
                     if not is_document_target(target):
-                        # 目录里有条目只挂了 Word 版或干脆没挂文件，按「无 PDF 资料」处理：
-                        # 不产候选，也不把这个产品算成已找到。
+                        # 目录里有条目是 href="javascript:;"（站方压根没挂文件），
+                        # 不产候选，也不把这个产品算成已找到。Word 版照收，入库侧转 PDF。
                         skipped.append(target)
                         continue
                     matched = match_indexed(row['name'], index)
@@ -200,12 +200,11 @@ class EhuataiGroupAdapter:
                 'message': '华泰产品目录未确认覆盖以下产品：'
                            + '、'.join(product['name'] for product in products
                                        if product['id'] in not_found)
-                           + (f'（目录中另有 {len(skipped)} 条只挂 Word 版或未挂文件，已跳过）'
+                           + (f'（目录中另有 {len(skipped)} 条未挂文件，已跳过）'
                               if skipped else ''),
             })
-        elif skipped:
-            notes.append({'url': first_page_url(*SITES[0][:2]),
-                          'message': f'华泰产品目录中有 {len(skipped)} 条只挂 Word 版或未挂文件，已跳过'})
+        # 目录里其它产品行没挂文件属于站点常态，不是本任务的缺口：写进 pageFailures
+        # 会把每个产品都判成「检索失败」，这里只随未确认覆盖的提示一起带出。
         return {
             'candidates': candidates,
             'searchedPages': searched,

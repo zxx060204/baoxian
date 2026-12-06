@@ -144,6 +144,9 @@ REGISTRATIONS = (
     # 登记在同一条主机上，且必须公司名对得上才算命中。
     CatalogRegistration('阳光财产保险股份有限公司', ('sinosig.com', 'www.sinosig.com'), SinosigPropertyAdapter, exact_hosts=True, name_required=True, key='sinosig_property'),
     CatalogRegistration('华泰保险集团股份有限公司', ('ehuatai.com', 'www.ehuatai.com'), EhuataiGroupAdapter, exact_hosts=True, key='ehuatai_group'),
+    # 华泰财险的官网也填集团站 www.ehuatai.com（产品目录在 pc.ehuatai.com），
+    # 库里的公司名是「华泰财产保险（目录全量）」，只能借公司名与集团区分。
+    CatalogRegistration('华泰财产保险股份有限公司', ('ehuatai.com', 'www.ehuatai.com'), EhuataiGroupAdapter, aliases=('华泰财产保险',), exact_hosts=True, name_required=True, key='ehuatai_group'),
     CatalogRegistration('安邦保险集团股份有限公司', ('anbanggroup.com', 'www.anbanggroup.com'), AnbangGroupAdapter, exact_hosts=True, key='anbang_group'),
     CatalogRegistration('富德保险控股股份有限公司', ('funde-ins.com', 'www.funde-ins.com'), FundeGroupAdapter, exact_hosts=True, key='funde_group'),
     CatalogRegistration('泰康保险集团股份有限公司', ('taikang.com', 'www.taikang.com'), TaikangGroupAdapter, exact_hosts=True, key='taikang_group'),

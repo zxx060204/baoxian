@@ -84,6 +84,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-wri
 
 ## 说明
 
+- Windows 上 `REDIS_PORT` 别落在系统保留段（`netsh interface ipv4 show excludedportrange protocol=tcp` 可查，常见 6310–6409）。落在里面 Docker 不会报错，但宿主端口静默不通，表现为 Worker 连不上队列。现用 `16380`。
 - 本机 MySQL 仍在运行，但**不参与本项目**；容器 MySQL 映射到 3307，避免与 3306 冲突。
 - MinIO 官方镜像源（Docker Hub `minio/minio`、Quay）已不再允许匿名拉取；当前使用社区重建镜像 `pgsty/minio`，入口参数与官方镜像一致。上线前应锁定镜像 digest 或改用自建镜像，不能长期依赖 `latest`。
 - `.env` 不提交仓库，`.env.example` 只含开发默认值。
