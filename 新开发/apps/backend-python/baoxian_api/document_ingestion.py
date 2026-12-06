@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from .companies import MySQLCompanyService
 from .database_helpers import qualified_database
+from .doc_convert import OFFICE_KINDS, convert_to_pdf
 from .document_status import has_newer_task, lock_task_and_check_cancelled, write_official_result
 from .document_versions import ProductDocumentVersions
 from .downloader import download_material, material_max_bytes
@@ -144,6 +145,8 @@ class DocumentIngestionService:
             return failure
         if downloaded.get('format') == 'zip':
             return await self._ingest_archive(company_id, candidate, downloaded, product_id, task_id)
+        if downloaded.get('format') in OFFICE_KINDS:
+            return await self._ingest_office(company_id, candidate, downloaded, product_id, task_id)
         digest = hashlib.sha256(downloaded['body']).hexdigest()
         if candidate.get('expectedSha256', digest) != digest:
             return await self._identity_changed(company_id, candidate, product_id, task_id, digest)
@@ -193,6 +196,42 @@ class DocumentIngestionService:
             return {**result, 'status': 'failed', 'reason': reason, 'message': message, 'failureId': failure_id}
         return result
 
+    async def _ingest_office(self, company_id, candidate, downloaded, product_id, task_id):
+        """Word 原件：先按原件字节核身份，再转 PDF 存。
+
+        哈希仍算原件的，这样 `expectedSha256` 的语义（官网原文的哈希）不变、
+        同一份原件重复下载也能去重；落盘的是转出来的 PDF，文件名同步改成 .pdf。
+        转换后端与原文哈希写进快照，事后能判断这份 PDF 是原样版式还是抽正文。
+        """
+        original = downloaded['body']
+        digest = hashlib.sha256(original).hexdigest()
+        if candidate.get('expectedSha256', digest) != digest:
+            return await self._identity_changed(company_id, candidate, product_id, task_id, digest)
+        converted = await asyncio.to_thread(
+            convert_to_pdf, original, downloaded['format'], title=candidate.get('title') or '',
+        )
+        if not converted['ok']:
+            failure_id = await asyncio.to_thread(
+                self._record_failure, company_id, product_id, task_id, candidate,
+                converted['reason'], converted['message'],
+            )
+            return {'status': 'failed', 'reason': converted['reason'], 'message': converted['message'],
+                    'failureId': failure_id}
+        filename = candidate.get('originalFilename') or urlsplit(candidate['downloadUrl']).path.rsplit('/', 1)[-1]
+        if filename:
+            filename = f'{PurePosixPath(filename).stem}.pdf'
+        evidence = {
+            'sourceFormat': downloaded['format'], 'backend': converted['backend'],
+            'sourceSha256': digest, 'sourceBytes': len(original), 'pdfBytes': len(converted['body']),
+            'finalUrl': downloaded.get('finalUrl') or candidate['downloadUrl'],
+        }
+        stored = {'body': converted['body'], 'contentType': 'application/pdf',
+                  'finalUrl': downloaded.get('finalUrl') or candidate['downloadUrl']}
+        return await self._store_original(
+            {**candidate, 'originalFilename': filename or None, 'conversion': evidence},
+            stored, digest, product_id, task_id,
+        )
+
     async def _store_original(self, candidate, downloaded, digest, product_id, task_id):
         extension = 'html' if 'html' in (downloaded.get('contentType') or '').lower() else 'pdf'
         key = f'documents/{digest}.{extension}'
@@ -222,6 +261,9 @@ class DocumentIngestionService:
         if candidate.get('archiveEvidence'):
             evidence = json.dumps(candidate['archiveEvidence'], ensure_ascii=False, sort_keys=True)
             snapshot_html += '\n<pre data-kind="archive-evidence">' + html.escape(evidence) + '</pre>'
+        if candidate.get('conversion'):
+            evidence = json.dumps(candidate['conversion'], ensure_ascii=False, sort_keys=True)
+            snapshot_html += '\n<pre data-kind="conversion-evidence">' + html.escape(evidence) + '</pre>'
         snapshot_body = snapshot_html.encode('utf-8')
         snapshot_key = f"snapshots/{hashlib.sha256(snapshot_body).hexdigest()}.html"
         await self.storage.put(snapshot_key, snapshot_body, 'text/html; charset=utf-8')

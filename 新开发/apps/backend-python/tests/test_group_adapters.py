@@ -12,7 +12,7 @@ from baoxian_api.company_gateway import CompanyHttpError
 from baoxian_api.company_registry import CompanyRegistry
 from baoxian_api.cpic_group_adapter import CpicGroupAdapter
 from baoxian_api.cpic_group_adapter import parse_page as parse_cpic, pdf_target
-from baoxian_api.ehuatai_group_adapter import (is_pdf_target,
+from baoxian_api.ehuatai_group_adapter import (is_document_target,
                                               parse_page as parse_huatai,
                                               total_pages as huatai_pages)
 from baoxian_api.group_shared import (clamp_pages, match_products, merge_results,
@@ -144,13 +144,14 @@ class GroupParseTests(unittest.TestCase):
         self.assertEqual(rows[0]['grade'], 'P1')
         self.assertEqual(huatai_pages(HUATAI_PAGE), 884)
 
-    def test_huatai_skips_word_and_empty_links(self):
-        """全量实测出现过 .docx 和 href="javascript:;"，它们不能进候选。"""
-        self.assertFalse(is_pdf_target('/Uploads/File/2024/03/21/u1.docx'))
-        self.assertFalse(is_pdf_target('javascript:;'))
-        self.assertFalse(is_pdf_target('/Uploads/File/2024/03/21/u1.pdf.zip'))
-        self.assertTrue(is_pdf_target('/Uploads/File/2026/11/27/u1.PDF'))
-        self.assertTrue(is_pdf_target('/Uploads/File/2026/11/27/u1.pdf?x=1'))
+    def test_huatai_keeps_word_originals_and_skips_empty_links(self):
+        """全量实测出现过 .docx 和 href="javascript:;"：前者转 PDF 入库，后者挡掉。"""
+        self.assertTrue(is_document_target('/Uploads/File/2024/03/21/u1.docx'))
+        self.assertTrue(is_document_target('/Uploads/File/2024/03/21/u1.doc'))
+        self.assertFalse(is_document_target('javascript:;'))
+        self.assertFalse(is_document_target('/Uploads/File/2024/03/21/u1.pdf.zip'))
+        self.assertTrue(is_document_target('/Uploads/File/2026/11/27/u1.PDF'))
+        self.assertTrue(is_document_target('/Uploads/File/2026/11/27/u1.pdf?x=1'))
 
     def test_cic_parses_list_item(self):
         rows = parse_cic(CIC_PAGE)

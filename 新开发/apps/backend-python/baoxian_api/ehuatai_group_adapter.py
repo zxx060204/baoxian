@@ -13,11 +13,12 @@
 """
 
 import re
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
 from .company_adapter import detect_type, normalize_text
+from .document_links import is_document_link
 
 BROWSER_HEADERS = {
     'user-agent': ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -50,16 +51,13 @@ def total_pages(page_html, default=1):
     return max(1, min(max(numbers), MAX_PAGES))
 
 
-def is_pdf_target(url):
-    """只接 PDF。
+def is_document_target(url):
+    """只接原件（PDF 与 doc/docx/wps/rtf）。
 
     全量实测 884 页里有 13 行指向 .doc/.docx、14 行是 href="javascript:;"（站方压根
-    没挂文件）。这些交给入库侧只会整条报 format 失败，放在发现层挡掉更干净。
+    没挂文件）。前者照样收，入库侧转 PDF；后者与相对跳转在发现层挡掉。
     """
-    parts = urlsplit(url)
-    if parts.scheme and parts.scheme not in ('http', 'https'):
-        return False
-    return parts.path.lower().endswith('.pdf')
+    return is_document_link(url)
 
 
 def _text(node):
@@ -162,7 +160,7 @@ class EhuataiGroupAdapter:
                     break
                 for row in rows:
                     target = urljoin(page['url'], row['href'])
-                    if not is_pdf_target(target):
+                    if not is_document_target(target):
                         # 目录里有条目只挂了 Word 版或干脆没挂文件，按「无 PDF 资料」处理：
                         # 不产候选，也不把这个产品算成已找到。
                         skipped.append(target)

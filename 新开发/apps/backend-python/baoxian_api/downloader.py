@@ -2,6 +2,7 @@ import asyncio
 
 import httpx
 
+from .doc_convert import OFFICE_KINDS, sniff_format
 from .material_archive import ZIP_SIGNATURES
 
 
@@ -30,14 +31,22 @@ async def download_pdf(url, *, client, timeout_ms=30000, max_bytes=PDF_MAX_BYTES
     return await _download(url, client, timeout_ms, max_bytes, allow_zip=False)
 
 
-async def download_official_material(url, *, client, timeout_ms=30000, max_bytes=PDF_MAX_BYTES):
-    return await _download(url, client, timeout_ms, max_bytes, allow_zip=True)
+async def download_official_material(url, *, client, timeout_ms=30000, max_bytes=PDF_MAX_BYTES, allow_office=True):
+    """官网原件：PDF、含 PDF 的压缩包，以及 Word 原件（交给入库侧转 PDF）。
+
+    `allow_office` 默认开着——一批公司只挂 doc/docx，源站没有 PDF；关掉它这些
+    行只会变成必然失败的 format 记录。`download_pdf` 是给只认 PDF 的调用方用的。
+    """
+    return await _download(url, client, timeout_ms, max_bytes, allow_zip=True, allow_office=allow_office)
 
 
-async def _download(url, client, timeout_ms, max_bytes, *, allow_zip):
+async def _download(url, client, timeout_ms, max_bytes, *, allow_zip, allow_office=False):
     accept = 'application/pdf,application/octet-stream;q=0.9,*/*;q=0.1'
     if allow_zip:
         accept = 'application/zip,' + accept
+    if allow_office:
+        accept = ('application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,'
+                  + accept)
     try:
         async with client.stream('GET', url, follow_redirects=True, timeout=timeout_ms / 1000, headers={'accept': accept}) as response:
             if not response.is_success:
@@ -59,6 +68,12 @@ async def _download(url, client, timeout_ms, max_bytes, *, allow_zip):
             body = b''.join(chunks)
             if not body:
                 return {'ok': False, 'reason': 'empty', 'message': '响应内容为空'}
+            if allow_office:
+                kind = sniff_format(body, content_type, str(response.url) or url)
+                if kind in OFFICE_KINDS:
+                    return {'ok': True, 'format': kind, 'body': body,
+                            'contentType': content_type or 'application/octet-stream',
+                            'finalUrl': str(response.url) or url}
             if body.startswith(ZIP_SIGNATURES) and content_type.partition(';')[0].strip().lower() == (
                     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'):
                 return {'ok': False, 'reason': 'format', 'contentType': content_type,

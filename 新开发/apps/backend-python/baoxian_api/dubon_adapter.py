@@ -33,6 +33,7 @@
 import re
 from urllib.parse import unquote, urljoin
 
+from .document_links import is_document_link
 from .group_shared import BROWSER_HEADERS, build_index, match_indexed
 
 BASE = 'https://www.dbic.com.cn'
@@ -87,7 +88,7 @@ def parse_page(html):
     soup = BeautifulSoup(html, 'html.parser')
     for anchor in soup.select('a[href]'):
         href = (anchor.get('href') or '').strip()
-        if not href.lower().split('?')[0].endswith('.pdf'):
+        if not is_document_link(href):
             continue
         title = clean_name(anchor.get_text(strip=True) or unquote(href.rsplit('/', 1)[-1]))
         if not title:

@@ -40,9 +40,8 @@
      fileId 地址，由下载器自己跟随 302 取新票据；不能把解出来的 token 地址存下来。
 
 坑三：3891 个附件里只有 1162 个是 PDF（条款 907、费率 255），其余 2337 个 docx、
-      392 个 doc 只能在线转图片预览，源站不提供 PDF 版本。下载器只认 `%PDF-`，
-      收进来就是一批必然失败的记录，所以这里只收 `attachmentType == 'pdf'`，
-      doc/docx 一律跳过（这些产品会在报告里体现为「未找到」，是源站格式所致）。
+      392 个 doc 只能在线转图片预览，源站不提供 PDF 版本。这些照样收——下载器
+      认出 docx/doc 后由入库侧转成 PDF（见 `doc_convert`），回执里会记转换后端。
 
 坑四：目录没有销售状态列（`productStatus`/`validFlag` 全为空串），页面标题是
       「经营的保险产品目录」，即当前在售全量。按 bpic 的口径记 `在售/停售`。
@@ -87,22 +86,26 @@ def parse_payload(text):
     return rows
 
 
-def pdf_attachments(row):
-    """只取 PDF 附件，返回 [{kind, label, fileId}]，按 fileId+kind 去重。"""
+ATTACHMENT_FORMATS = ('pdf', 'docx', 'doc')
+
+
+def document_attachments(row):
+    """取条款/费率附件（PDF 与 doc/docx），返回 [{kind, label, fileId, format}]。
+
+    doc/docx 不再跳过：源站只提供 Word 原件，入库侧转 PDF。
+    """
     documents, seen = [], set()
     for attachment in row.get('attachments') or []:
         info = (attachment or {}).get('attachmentInfo') or {}
-        if info.get('attachmentType') != 'pdf':
-            continue
-        kinds = FILE_KINDS.get(info.get('fileType'))
+        kind, label = FILE_KINDS.get(info.get('fileType'), ('', ''))
         file_id = (info.get('fileId') or '').strip()
-        if not kinds or not file_id:
+        attachment_format = (info.get('attachmentType') or '').strip().lower()
+        if not kind or not file_id or attachment_format not in ATTACHMENT_FORMATS:
             continue
-        kind, label = kinds
         if (file_id, kind) in seen:
             continue
         seen.add((file_id, kind))
-        documents.append({'kind': kind, 'label': label, 'fileId': file_id,
+        documents.append({'kind': kind, 'label': label, 'fileId': file_id, 'format': attachment_format,
                           'fileName': (info.get('attachmentName') or '').strip()})
     return documents
 
@@ -131,7 +134,7 @@ class AxaTianpingPropertyAdapter:
         candidates, found, seen = [], set(), set()
         for row, section in rows:
             name = (row.get('productName') or '').strip()
-            documents = pdf_attachments(row)
+            documents = document_attachments(row)
             if not documents:
                 continue
             matched = match_indexed(name, index) if products else []
@@ -156,8 +159,8 @@ class AxaTianpingPropertyAdapter:
                     'sourceText': f'{name}（安盛天平，{section}）',
                     'snapshotKind': 'api_response',
                     'snapshotHtml': '<pre>' + json.dumps(
-                        {'productName': name, 'section': section,
-                         'fileType': document['kind'], 'fileName': document['fileName']},
+                        {'productName': name, 'section': section, 'fileType': document['kind'],
+                         'fileName': document['fileName'], 'format': document['format']},
                         ensure_ascii=False) + '</pre>',
                 })
 

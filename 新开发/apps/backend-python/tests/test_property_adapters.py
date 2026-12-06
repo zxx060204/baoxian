@@ -375,7 +375,7 @@ class DubonTests(unittest.TestCase):
         # 老备案名里没有「条款」二字，这一页只放条款，缺省也算条款。
         self.assertEqual(dubon_kind('都邦(备案)〔2009〕N44号-诊所医疗责任保险'), 'clause')
 
-    def test_parse_page_ignores_doc_hrefs_and_dedupes(self):
+    def test_parse_page_keeps_word_hrefs_and_dedupes(self):
         html = """
         <ul>
           <li><a href="/u/userfiles/files/a.pdf">都邦财产保险股份有限公司甲保险条款.doc</a></li>
@@ -384,9 +384,11 @@ class DubonTests(unittest.TestCase):
         </ul>
         """
         items = dubon_parse(html)
-        self.assertEqual(len(items), 1)
+        # .docx 不再跳过：源站只给 Word 原件，入库侧转 PDF；同 href 仍然去重。
+        self.assertEqual(len(items), 2)
         self.assertEqual(items[0]['kind'], 'clause')
         self.assertTrue(items[0]['url'].endswith('/u/userfiles/files/a.pdf'))
+        self.assertTrue(items[1]['url'].endswith('/u/userfiles/files/b.docx'))
 
 
 class DubonDiscoverTests(unittest.IsolatedAsyncioTestCase):
@@ -577,7 +579,7 @@ class TaishanTests(unittest.TestCase):
 
 
 class TaishanDiscoverTests(unittest.IsolatedAsyncioTestCase):
-    async def test_walks_pages_and_skips_non_pdf(self):
+    async def test_walks_pages_and_keeps_word_originals(self):
         first = """
         <ul>
           <li class="info-li"><div class="inhead-l"><a href="/upload/a.pdf">泰山财险甲保险</a></div>
@@ -599,9 +601,9 @@ class TaishanDiscoverTests(unittest.IsolatedAsyncioTestCase):
             {'name': '泰山财产保险'},
             [{'id': 1, 'name': '泰山财险甲保险'}, {'id': 2, 'name': '泰山财险乙保险'},
              {'id': 3, 'name': '泰山财险丙保险'}])
-        self.assertEqual([c['productIds'] for c in result['candidates']], [[1], [3]])
+        self.assertEqual([c['productIds'] for c in result['candidates']], [[1], [2], [3]])
         self.assertEqual(len(result['searchedPages']), 2)
-        self.assertEqual(result['notFoundProductIds'], [2])
+        self.assertEqual(result['notFoundProductIds'], [])
         self.assertEqual(result['unsearchedProductIds'], [])
 
     async def test_first_page_failure_marks_everything_unsearched(self):

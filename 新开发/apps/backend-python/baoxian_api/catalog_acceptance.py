@@ -23,6 +23,7 @@ import httpx
 from pypdfium2 import PdfDocument, PdfiumError
 
 from .company_gateway import CompanyHttpGateway
+from .doc_convert import OFFICE_KINDS, convert_to_pdf
 from .downloader import CASH_VALUE_TABLE_MAX_BYTES, download_material, download_official_material, material_max_bytes
 from .material_archive import read_pdf_members
 from .official_catalog import CatalogReader
@@ -276,6 +277,14 @@ async def _download_original(gateway, url, kind, directory, checked, settings):
     if not downloaded['ok']:
         return {key: value for key, value in downloaded.items() if key != 'ok'}
     body = downloaded['body']
+    if downloaded.get('format') in OFFICE_KINDS:
+        # Word 原件在正式链路里由入库侧转 PDF，验收也要按同一口径看结果。
+        converted = await asyncio.to_thread(convert_to_pdf, body, downloaded['format'], title='')
+        if not converted['ok']:
+            return {'reason': converted['reason'], 'message': converted['message']}
+        downloaded = {**downloaded, 'body': converted['body'], 'contentType': 'application/pdf',
+                      'conversion': {'sourceFormat': downloaded['format'], 'backend': converted['backend']}}
+        body = converted['body']
     if downloaded.get('format') == 'zip':
         members, issues = await asyncio.to_thread(read_pdf_members, body, material_max_bytes(kind))
         archive = {'format': 'zip_members', 'sha256': sha256(body).hexdigest(), 'sizeBytes': len(body),

@@ -27,6 +27,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
+from .document_links import is_document_link
 from .group_shared import BROWSER_HEADERS, build_index, clamp_pages, match_indexed
 
 BASE = 'https://www.taishanpic.com'
@@ -116,7 +117,7 @@ class TaishanPropertyAdapter:
                 if item['url'] in seen:
                     continue
                 seen.add(item['url'])
-                if not item['url'].lower().split('?')[0].endswith('.pdf'):
+                if not is_document_link(item['url']):
                     skipped.append(item['title'])
                     continue
                 items.append(dict(item, page=page['url']))

@@ -38,7 +38,7 @@ from baoxian_api.ccblife_adapter import CcbLifeAdapter, parse_page, product_name
 from baoxian_api.avivacofco_adapter import AvivaCofcoAdapter, parse_page as parse_aviva
 from baoxian_api.axatp_adapter import AxaTianpingPropertyAdapter
 from baoxian_api.axatp_adapter import parse_payload as axa_parse
-from baoxian_api.axatp_adapter import pdf_attachments as axa_attachments
+from baoxian_api.axatp_adapter import document_attachments as axa_attachments
 from baoxian_api.chinalife_adapter import ChinaLifeAdapter
 from baoxian_api.chinapostlife_adapter import (ChinapostLifeAdapter,
                                                page_count as post_page_count)
@@ -1669,7 +1669,7 @@ AXA_PAYLOAD = json.dumps({'data': {
         {'productName': '安盛天平货物运输保险协会货运保险条款（A）1/1/82',
          'attachments': [axa_attachment('货运保险条款（A）.pdf', '004', 'pdf', 'FID_CLAUSE%2B1='),
                          axa_attachment('货运保险费率表.pdf', '006', 'pdf', 'FID_RATE%2B1=')]},
-        # 只有 docx 条款的产品：源站不提供 PDF，必须整条跳过。
+        # 只有 docx 条款的产品：源站不提供 PDF，收下来由入库侧转 PDF。
         {'productName': '安盛天平附加放弃代位求偿保险条款',
          'attachments': [axa_attachment('放弃代位求偿.docx', '004', 'docx', 'FID_DOCX=')]},
         # 目录里存在但不在被测产品集合里的产品。
@@ -1696,10 +1696,10 @@ class AxaParseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             axa_parse('<html>不是 JSON</html>')
 
-    def test_pdf_attachments_only_keeps_pdf_and_dedupes(self):
+    def test_attachments_keep_pdf_and_word_originals(self):
         rows = axa_parse(AXA_PAYLOAD)
         self.assertEqual([d['kind'] for d in axa_attachments(rows[0][0])], ['clause', 'rate_table'])
-        self.assertEqual(axa_attachments(rows[1][0]), [])
+        self.assertEqual([d['format'] for d in axa_attachments(rows[1][0])], ['docx'])
         self.assertEqual(len(axa_attachments(rows[3][0])), 1)
 
 
@@ -1712,7 +1712,7 @@ class AxaDiscoverTest(unittest.IsolatedAsyncioTestCase):
              {'id': 2, 'name': '安盛天平团体特定医疗费用保险（2020版A款）'},
              {'id': 3, 'name': '安盛天平附加放弃代位求偿保险条款'}])
         self.assertEqual([(c['type'], c['productIds']) for c in result['candidates']],
-                         [('clause', [1]), ('rate_table', [1]), ('clause', [2])])
+                         [('clause', [1]), ('rate_table', [1]), ('clause', [3]), ('clause', [2])])
         # 产品名本身已带「条款」，标题不能再拼一次。
         self.assertEqual(result['candidates'][0]['title'],
                          '安盛天平货物运输保险协会货运保险条款（A）1/1/82')
@@ -1722,8 +1722,8 @@ class AxaDiscoverTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result['candidates'][0]['downloadUrl'].startswith(
             'https://chexian.axa.cn/fileViewAndDownload.do?type=download&fileId=FID_CLAUSE'))
         self.assertNotIn('preview', result['candidates'][0]['downloadUrl'])
-        # 只有 docx 的产品拿不到 PDF，按口径记未找到，不能伪造候选。
-        self.assertEqual(result['notFoundProductIds'], [3])
+        # 只有 docx 的产品也进候选：下载器认 docx，入库侧转 PDF。
+        self.assertEqual(result['notFoundProductIds'], [])
         self.assertEqual(result['unsearchedProductIds'], [])
         self.assertEqual(result['searchedSalesStatuses'], ['在售', '停售'])
         self.assertEqual(result['pageFailures'], [])
