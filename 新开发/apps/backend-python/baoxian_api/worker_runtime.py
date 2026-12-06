@@ -8,6 +8,7 @@ import redis.asyncio as redis
 
 from .association import AssociationAdapter, AssociationGateway, RateLimitedAssociationGateway
 from .fixture_association import FixtureAssociationGateway
+from .browser_renderer import BrowserRenderer
 from .company_gateway import CompanyHttpGateway
 from .company_registry import CompanyRegistry
 from .company_worker import CompanyDocumentProcessor
@@ -34,9 +35,27 @@ def build_association(env, client, limiter, settings):
     return AssociationAdapter(RateLimitedAssociationGateway(AssociationGateway(client), limiter, 'tiaokuan.iachina.cn', lambda: settings.get()['domainIntervalMs']))
 
 
+def build_renderer(env):
+    """按环境变量装配浏览器渲染器；BROWSER_RENDER=false 时明确关闭。
+
+    只有前端渲染站与 JS 挑战型 WAF 才会用到它，默认开启是因为「静默拿不到数据」
+    比「多花几秒渲染」代价更高。
+    """
+    if (env.get('BROWSER_RENDER', '').strip().lower() or 'true') == 'false':
+        return None
+    return BrowserRenderer(
+        headless=(env.get('BROWSER_HEADLESS', '').strip().lower() or 'true') != 'false',
+        timeout_ms=int(env.get('BROWSER_TIMEOUT_MS', '').strip() or 45000),
+        max_concurrency=int(env.get('BROWSER_MAX_CONCURRENCY', '').strip() or 2),
+        channel=env.get('BROWSER_CHANNEL', '').strip() or None,
+        executable_path=env.get('BROWSER_EXECUTABLE_PATH', '').strip() or None,
+    )
+
+
 class WorkerRuntime:
-    def __init__(self, worker, redis_client, client, owns_client, queue):
+    def __init__(self, worker, redis_client, client, owns_client, queue, renderer=None):
         self.worker, self.redis, self.client, self.owns_client, self.queue = worker, redis_client, client, owns_client, queue
+        self.renderer = renderer
 
     async def close(self):
         try:
@@ -48,8 +67,12 @@ class WorkerRuntime:
                 try:
                     await self.redis.aclose()
                 finally:
-                    if self.owns_client:
-                        await self.client.aclose()
+                    try:
+                        if self.renderer is not None:
+                            await self.renderer.close()
+                    finally:
+                        if self.owns_client:
+                            await self.client.aclose()
 
 
 def register_shutdown_signals(loop, stopped):
@@ -82,10 +105,12 @@ async def create_runtime(env, *, client=None, storage=None, download=None, enabl
     client = client or httpx.AsyncClient()
     redis_client = redis.from_url(redis_url)
     queue = None
+    renderer = None
     try:
         limiter = RedisDomainRateLimiter(redis_client)
         review = MySQLReviewReporter(crawl_url)
-        gateway = CompanyHttpGateway(client, settings.get, limiter.wait)
+        renderer = build_renderer(env)
+        gateway = CompanyHttpGateway(client, settings.get, limiter.wait, renderer)
         if storage is None:
             storage = MinioStorage(env.get('MINIO_ENDPOINT', '127.0.0.1'), int(env.get('MINIO_PORT', '9000')), env.get('MINIO_USE_SSL', 'false') == 'true', env.get('MINIO_ACCESS_KEY', 'baoxian'), env.get('MINIO_SECRET_KEY', 'baoxian_minio_dev'), env.get('MINIO_BUCKET', 'baoxian-documents'))
         if download is None:
@@ -115,12 +140,14 @@ async def create_runtime(env, *, client=None, storage=None, download=None, enabl
         if enable_recovery:
             await queue.queue.upsertJobScheduler('task-state-recovery', {'every': 60000}, job_name='task_state_recovery_check', job_data={}, opts={'removeOnComplete': 10, 'removeOnFail': 100})
         worker = create_worker(queue_name, redis_url, task_service, processors, concurrency=initial_settings['globalConcurrency'], company_lock=RedisCompanyLock(redis_client), refresh_scheduler=refresh, schedule_service=MySQLScheduleService(crawl_url, queue), worker_options=worker_options)
-        return WorkerRuntime(worker, redis_client, client, owns_client, queue)
+        return WorkerRuntime(worker, redis_client, client, owns_client, queue, renderer)
     except BaseException:
         resources = []
         if queue is not None:
             resources.append(('队列', queue.close))
         resources.append(('Redis', redis_client.aclose))
+        if renderer is not None:
+            resources.append(('浏览器渲染器', renderer.close))
         if owns_client:
             resources.append(('HTTP 客户端', client.aclose))
         for name, close in resources:

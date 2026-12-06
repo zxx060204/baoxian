@@ -117,6 +117,11 @@ class DocumentIngestionService:
 
     async def ingest_candidate(self, company_id, candidate, *, product_id=None, task_id=None, retry_attempts=1,
                                request_timeout_ms=30000, downloaded=None):
+        if downloaded is None and isinstance(candidate.get('inlineBody'), str):
+            # 少数公司（目前是人保财险）只把材料正文放在 POST 接口里，没有可 GET 的原件地址，
+            # 适配器直接把正文内联带过来，这里跳过下载与 PDF 魔数校验。
+            downloaded = {'ok': True, 'body': candidate['inlineBody'].encode('utf-8'),
+                          'contentType': candidate.get('inlineContentType') or 'text/html; charset=utf-8'}
         if downloaded is None:
             downloaded = await self.download_candidate(
                 candidate['downloadUrl'], retry_attempts=retry_attempts, request_timeout_ms=request_timeout_ms,
@@ -189,7 +194,8 @@ class DocumentIngestionService:
         return result
 
     async def _store_original(self, candidate, downloaded, digest, product_id, task_id):
-        key = f'documents/{digest}.pdf'
+        extension = 'html' if 'html' in (downloaded.get('contentType') or '').lower() else 'pdf'
+        key = f'documents/{digest}.{extension}'
         lookup_product_id = product_id if product_id is not None else (candidate['productIds'][0] if candidate.get('shared') and candidate.get('productIds') else None)
         document = await asyncio.to_thread(self._find_document, digest, candidate['type'], lookup_product_id)
         if document is None:
