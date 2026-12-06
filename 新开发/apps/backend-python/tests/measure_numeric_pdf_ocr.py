@@ -9,7 +9,10 @@ from time import perf_counter
 from unittest.mock import patch
 
 from PIL import Image
-import psutil
+try:
+    import psutil
+except ImportError:  # 内存峰值只是辅助指标，缺 psutil 不该让整份测量跑不起来
+    psutil = None
 from baoxian_api.documents import _parse_numeric_layout, _parse_text_layout
 from baoxian_api.numeric_pdf import native, raster_numeric
 from baoxian_api.numeric_pdf.image_pdf import image_pdf
@@ -94,7 +97,7 @@ def measure(manifest_path, retained_root, directory):
     directory.mkdir(parents=True, exist_ok=True)
     records, documents = [], []
     evidence = None
-    process = psutil.Process()
+    process = psutil.Process() if psutil else None
     peak = 0
     for document in manifest['source_documents']:
         doc_id = document['document_id']
@@ -113,8 +116,9 @@ def measure(manifest_path, retained_root, directory):
             try:
                 return recognize_page(raw_page, page, *args)
             finally:
-                memory = process.memory_info()
-                peak = max(peak, getattr(memory, 'peak_wset', memory.rss))
+                if process is not None:
+                    memory = process.memory_info()
+                    peak = max(peak, getattr(memory, 'peak_wset', memory.rss))
                 ocr_timings[page.page_number] = ((perf_counter() - started) * 1000, peak)
 
         started = perf_counter()

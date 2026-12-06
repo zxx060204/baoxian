@@ -105,6 +105,16 @@ def render_page(raw_page, config):
             page.close()
 
 
+def tall_split_available():
+    """切分「竖排误判」这一步只用到 opencv 的形态学，缺它不该拖垮整页 OCR。"""
+    try:
+        import cv2  # noqa: F401
+        import numpy  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def split_tall_predictions(image, predictions, engine):
     """Recover tiny horizontal numbers mistakenly detected as vertical columns."""
     import cv2
@@ -195,7 +205,12 @@ def recognize_page(raw_page, page, info, config, parse_key, artifact_dir=None):
         info['review_reasons'].append('ocr_short_text_retry_changed_requires_review')
     split_sources, split_elapsed = [], 0.0
     if config.extract_tables and result and hasattr(engine, "text_rec"):
-        result, split_sources, split_elapsed = split_tall_predictions(image, result, engine)
+        if tall_split_available():
+            result, split_sources, split_elapsed = split_tall_predictions(image, result, engine)
+        else:
+            # opencv 没装：保留原始识别结果，把「没做切分」记成待复核原因，
+            # 而不是让 ModuleNotFoundError 冒到上层把整页判成 ocr_failed。
+            info['review_reasons'].append('ocr_tall_split_unavailable')
     blocks = []
     sx, sy = page.width/image.width, page.height/image.height
     xoff, yoff = page.bbox[:2]

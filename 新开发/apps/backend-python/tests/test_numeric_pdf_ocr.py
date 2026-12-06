@@ -81,6 +81,21 @@ class LocalOcrTests(unittest.TestCase):
         self.assertEqual(blocks[0]["extraction_confidence"], .82)
         self.assertEqual(details["engine_evidence"], engine.evidence)
 
+    def test_missing_tall_split_dependency_keeps_recognized_text(self):
+        image = Image.new("RGB", (200, 100))
+        polygon = [[20, 10], [50, 10], [50, 30], [20, 30]]
+        page = SimpleNamespace(width=100, height=50, bbox=[10, 20, 110, 70], page_number=1)
+        info = {"native_to_standard": [1, 0, 0, 1, 0, 0], "review_reasons": []}
+        config = SimpleNamespace(ocr_mode="force", ocr_dpi=300, extract_tables=True)
+        engine = Mock(return_value=([(polygon, "12345", .9)], [.1]))
+        engine.evidence = {}
+        with patch.object(ocr, "get_engine", return_value=engine), patch.object(
+            ocr, "render_page", return_value=image
+        ), patch.object(ocr, "tall_split_available", return_value=False):
+            blocks, _, _ = ocr.recognize_page(None, page, info, config, "parse-key")
+        self.assertEqual([b["raw_text"] for b in blocks], ["12345"])
+        self.assertIn("ocr_tall_split_unavailable", info["review_reasons"])
+
     @unittest.skipUnless(os.environ.get("BAOXIAN_OCR_MODEL_DIR"), "local OCR models not configured")
     def test_scanned_text_pdf_runs_the_pinned_cpu_models(self):
         image = Image.new("RGB", (500, 140), "white")
