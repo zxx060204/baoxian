@@ -269,6 +269,8 @@ Orca Run run_4829a4baac52 完成新书 v1.1 历史响应复算，公式 skill �
 - 改造审查待修：定时索引作业 stalled 接管会新建任务；公司锁续期失败后采集仍可能继续，存在同公司并发风险。
 - 2026-11-17 Python API（3001）和 Worker 已重启加载产品身份归组实现，Web（5173）继续运行；Worker 连接默认 `crawl` 队列。重启前无排队或运行中的采集任务、无启用的采集计划；队列保留协会周期复查调度，数据源配置为真实接口。
 
+- 2026-12-06 官网只挂 Word 原件的公司接入原件链路：下载器按字节签名认 `.doc/.docx/.wps/.rtf`，入库前由 `baoxian_api/doc_convert.py` 转成 PDF。有 LibreOffice 时版式与表格保留，否则退到纯 Python 抽正文（回执 `conversion-evidence` 记录后端）。哈希与去重仍按官网原件字节算。worker 镜像需装 `libreoffice-writer` 与 `fonts-noto-cjk` 才能保版式，见[Docker 说明](新开发/infrastructure/docker/README.md#word-原件转换worker-镜像建议装-libreoffice)。
+
 ### 友邦资料归属冲突排查与修复（2026-11-17）
 
 - 只读检查友邦产品及最新资料任务 #125：产品库有 139 个产品（21 在售、118 停售/停用）。任务范围为 139 个产品，读取 84 个候选；保存 79 份文件，对应 158 条来源快照，71 份已关联、8 份无产品归属；另有 10 条现金价值表下载失败记录，来自 5 个 URL，均超过 20 MiB 限制。任务为 `partial_failed`，139 个产品单元却全部为 `failed`；任务错误信息仍显示旧逻辑只读在售目录，并将停售范围未搜索报告为失败。

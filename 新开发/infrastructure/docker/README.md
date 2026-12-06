@@ -66,6 +66,22 @@ http://baoxian:baoxian_minio_dev@127.0.0.1:9000
 
 已结束的单产品和多租户验收使用过独立 schema、队列与桶。清理范围和现行业务数据复核见[项目状态](../../../PROJECT_STATE.md#本地开发整合)。本机 `3306` MySQL 是独立实例，停用的 Docker 隔离栈也有自己的数据卷。
 
+## Word 原件转换（worker 镜像建议装 LibreOffice）
+
+一批保司官网只提供 `.doc/.docx` 条款与费率表（安盛天平 2729 个、华泰 13 行、都邦/泰山/中华联合零散分布），下载器会认这些格式，由 `baoxian_api/doc_convert.py` 转成 PDF 再入库。
+
+- 装了 LibreOffice：自动调用 `soffice --headless` 转，版式与表格保留，回执里 `backend=libreoffice`。
+- 没装：走纯 Python 兜底（docx 读段落与表格、doc 读 piece table、rtf 去控制字），用 reportlab 排成文本 PDF，回执里 `backend=python-text`。正文和表格内容都在，但表格会变成流式文本，费率表这类强依赖版式的资料会难读。
+
+worker 镜像建议加：
+
+```dockerfile
+RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-writer fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/*
+```
+
+`fonts-noto-cjk` 不能省：LibreOffice 缺中文字体时会把中文替换成方框。soffice 不在 PATH 时用 `DOC_SOFFICE_PATH` 指定绝对路径。
+
 ## 说明
 
 - 本机 MySQL 仍在运行，但**不参与本项目**；容器 MySQL 映射到 3307，避免与 3306 冲突。

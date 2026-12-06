@@ -1,6 +1,7 @@
 import unittest
 
 import httpx
+from baoxian_api.browser_renderer import DEFAULT_USER_AGENT
 from baoxian_api.company_gateway import CompanyHttpGateway
 
 
@@ -17,7 +18,8 @@ class CompanyGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((page['url'], page['html']), ('https://example.test/path', '官网'))
         self.assertEqual(waits, [('example.test', 500), ('example.test', 500)])
         self.assertEqual(len(calls), 2)
-        self.assertIn('baoxian-doc-crawler', calls[0].headers['user-agent'])
+        # 网关统一用浏览器 UA：httpx 默认 UA 会被部分 WAF 判成爬虫。
+        self.assertEqual(calls[0].headers['user-agent'], DEFAULT_USER_AGENT)
 
     async def test_client_error_is_not_retried(self):
         calls = []
