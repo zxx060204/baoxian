@@ -37,6 +37,7 @@ RENDER_OPTION_NAMES = {
     'waitForIdleMs': 'wait_for_idle_ms',
     'scrollToBottom': 'scroll_to_bottom',
     'capture': 'capture',
+    'clicks': 'clicks',
     'referer': 'referer',
 }
 KNOWN_RENDER_OPTIONS = set(RENDER_OPTION_NAMES.values())

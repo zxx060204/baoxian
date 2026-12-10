@@ -62,12 +62,17 @@ class AssociationGateway:
         if not response.is_success:
             raise AssociationGatewayError('http', f'协会接口返回 HTTP {response.status_code}')
         if 'application/json' not in response.headers.get('content-type', ''):
+            text = response.text.strip()
+            if '频繁' in text or '稍后再试' in text:
+                raise AssociationGatewayError('rate_limited', '协会接口限流，请稍后再试')
             raise AssociationGatewayError('invalid_response', '协会接口返回的不是 JSON（可能是错误网页）')
         try:
             body = response.json()
             if not isinstance(body, dict):
                 raise ValueError('not an object')
         except ValueError as error:
+            if '频繁' in response.text or '稍后再试' in response.text:
+                raise AssociationGatewayError('rate_limited', '协会接口限流，请稍后再试')
             raise AssociationGatewayError('invalid_response', '协会接口返回无法解析的响应') from error
         if str(body.get('code')) != '200':
             raise AssociationGatewayError('source', f"协会接口返回错误：{body.get('msg', body.get('code'))}")
@@ -84,9 +89,13 @@ class AssociationGateway:
             categories.append({'code': row['codeKey'], 'name': row['value']})
         return categories
 
-    async def list_product_page(self, category, page, page_size):
+    async def list_product_page(self, category, page, page_size, *, salestatus=None, company=None):
         payload = {key: '' for key in ('insperdtype', 'processnode', 'instype', 'prodpaytype', 'cplbtow', 'cplbthree', 'salestatus', 'cplbfour', 'sjlxone', 'sjlxtow', 'sjlxthree', 'proddesicode', 'prodname', 'inscomname', 'insitemcode', 'filltype', 'specialattri', 'insperd')}
         payload.update({'tagdata': '03', 'cplbone': category, 'prodtypecode': category, 'pageNum': page, 'pageSize': page_size})
+        if salestatus is not None:
+            payload['salestatus'] = salestatus
+        if company is not None:
+            payload['inscomname'] = company
         body = await self._request('POST', '/prodtermsinfo/selectConsumerList', headers={'content-type': 'application/json;charset=utf-8', 'accept': 'application/json', 'Authorization': self.authorization_factory()}, json=payload)
         if not isinstance(body.get('data'), str):
             raise AssociationGatewayError('invalid_response', '协会列表响应缺少加密 data')

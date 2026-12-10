@@ -23,6 +23,9 @@ from urllib.parse import urlsplit
 DEFAULT_USER_AGENT = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                       '(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36')
 
+# 点击标签页后，页面脚本要重新算签名并等接口返回；这个默认等待按实测 1.2s 足够。
+DEFAULT_CLICK_WAIT_MS = 1200
+
 # 隐藏自动化特征：瑞数这类 WAF 会读 navigator.webdriver 决定是否下发 cookie。
 STEALTH_SCRIPT = """
 Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
@@ -165,11 +168,17 @@ class BrowserRenderer:
     async def render(self, url, *, headers=None, wait_for_selector=None,
                      wait_for_response=None, wait_for_idle_ms=0,
                      scroll_to_bottom=False, capture=None, timeout_ms=None,
-                     referer=None):
+                     referer=None, clicks=None):
         """渲染一页，返回 {url, html, contentType, rendered, title, responses}。
 
         capture：URL 子串列表，命中这些 XHR 时把 JSON/文本响应体一起带回来——
         前端渲染站点的产品目录通常就在这些响应里，比解析渲染后的 DOM 更稳。
+
+        clicks：渲染完成后按顺序点击的步骤列表。产品目录站点常把一个目录拆成
+        多个「标签页」（条款/费率/说明书…）和「下一页」按钮，数据只能在点击后由
+        页面脚本自己带签名请求回来，静态 URL 无法表达。每一步可以是字符串（按可见
+        文本点击）或 dict：``{'text': …}`` / ``{'css': …}`` / ``{'css': …, 'text': …}``
+        / ``{'wait_ms': …}``。步骤失败只记在 ``clickFailures`` 里，不中断整页读取。
         """
         timeout = timeout_ms or self.timeout_ms
         async with self._semaphore:
@@ -188,11 +197,14 @@ class BrowserRenderer:
                             return
                         try:
                             content_type = (response.headers or {}).get('content-type', '').lower()
+                            request = response.request
                             if 'json' in content_type:
                                 collected.append({'url': response.url, 'status': response.status,
+                                                  'method': request.method, 'postData': request.post_data,
                                                   'json': await response.json()})
                             elif 'html' in content_type or 'text' in content_type:
                                 collected.append({'url': response.url, 'status': response.status,
+                                                  'method': request.method, 'postData': request.post_data,
                                                   'text': (await response.text())[:200000]})
                         except Exception:
                             pass
@@ -219,6 +231,7 @@ class BrowserRenderer:
                     await self._scroll(page)
                 if wait_for_idle_ms:
                     await page.wait_for_timeout(wait_for_idle_ms)
+                click_failures = await self._clicks(page, clicks, timeout)
                 html = await page.content()
                 try:
                     title = await page.title()
@@ -226,7 +239,8 @@ class BrowserRenderer:
                     title = ''
                 return {'url': page.url, 'html': html,
                         'contentType': 'text/html; rendered=true',
-                        'rendered': True, 'title': title, 'responses': collected}
+                        'rendered': True, 'title': title, 'responses': collected,
+                        'clickFailures': click_failures}
             except BrowserRenderError:
                 raise
             except Exception as error:
@@ -236,6 +250,39 @@ class BrowserRenderer:
                     await page.close()
                 except Exception:
                     pass
+
+    async def _clicks(self, page, steps, timeout):
+        """按顺序点击标签页/分页按钮。单步失败不中断：把失败留给适配器判断数据是否齐全。"""
+        failures = []
+        for index, step in enumerate(steps or ()):
+            if isinstance(step, str):
+                step = {'text': step}
+            try:
+                if set(step) == {'wait_ms'}:
+                    await page.wait_for_timeout(int(step['wait_ms']))
+                    continue
+                selector, text = step.get('css'), step.get('text')
+                # 有些站点的标签栏在隐藏的 tab-pane 里，Playwright 的可见性检查会一直等下去，
+                # 只能直接调用页面自己的函数（{'js': "sell_base('停售', this)"}）切状态。
+                expression = step.get('js')
+                if expression:
+                    await page.evaluate(expression)
+                    await page.wait_for_timeout(int(step.get('wait_ms', DEFAULT_CLICK_WAIT_MS)))
+                    continue
+                if selector:
+                    locator = page.locator(selector)
+                    if text:
+                        locator = locator.filter(has_text=text)
+                elif text:
+                    locator = page.get_by_text(text, exact=True)
+                else:
+                    raise ValueError('点击步骤必须给出 css 或 text')
+                await locator.first.click(timeout=timeout)
+                await page.wait_for_timeout(int(step.get('wait_ms', DEFAULT_CLICK_WAIT_MS)))
+            except Exception as error:  # noqa: BLE001 - 站点结构变化时记录而非抛错
+                failures.append({'index': index, 'step': step,
+                                 'message': f'{type(error).__name__}: {error}'})
+        return failures
 
     async def _scroll(self, page, steps=6):
         for _ in range(steps):

@@ -1,8 +1,11 @@
 import re
 import unicodedata
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
+
+# 站方普遍把 PDF 藏在 pdf.js 之类预览壳里，链接本身指向 viewer 页而不是文件。
+VIEWER_PATH = re.compile(r'viewer|pdfjs|/pdf/', re.I)
 
 from .official_catalog import CatalogEntry, CatalogFailure, CatalogPage, CatalogSource
 
@@ -31,6 +34,23 @@ def looks_like_product_page(url):
     if re.search(r'list|disclosure|category|column|search|index|product(s)?/?$', path):
         return False
     return bool(re.search(r'info_itemid|/cpzx/|/products?/[^/]+\.(html|shtml)', path))
+
+
+def resolve_download(page_url, href):
+    """把预览器地址还原成真实文件地址：占位 /pdf/web/viewer.html?file=/u/cms/... 取 file 参数。"""
+    target = urljoin(page_url, href)
+    parts = urlsplit(target)
+    if not VIEWER_PATH.search(parts.path):
+        return target
+    values = parse_qs(parts.query).get('file') or []
+    inner = values[0].strip() if values else ''
+    if not inner:
+        return target
+    if inner.startswith('//'):
+        return f'{parts.scheme}:{inner}'
+    if inner.startswith('/'):
+        return f'{parts.scheme}://{parts.netloc}{inner}'
+    return urljoin(target, inner)
 
 
 class CompanyAdapter:
@@ -73,7 +93,7 @@ class CompanyAdapter:
             return page
 
         def candidate(page, title, href, kind, matches, official=None, shared=False):
-            url = urljoin(page['url'], href)
+            url = resolve_download(page['url'], href)
             if urlsplit(url).scheme not in ('http', 'https'):
                 return
             ids = [product['id'] for product in matches]
@@ -95,7 +115,7 @@ class CompanyAdapter:
             next_url = None
             for element in soup.select('a[href]'):
                 href = element.get('href')
-                url = urljoin(page['url'], href)
+                url = resolve_download(page['url'], href)
                 if urlsplit(url).scheme not in ('http', 'https'):
                     continue
                 text = element.get_text()
@@ -152,7 +172,7 @@ class CompanyAdapter:
                 title = element.get_text()
                 href = element['href']
                 kind = detect_type(title)
-                if not kind and urlsplit(href).path.lower().endswith('.pdf'):
+                if not kind and urlsplit(resolve_download(page['url'], href)).path.lower().endswith('.pdf'):
                     kind = detect_type(element.parent.get_text())
                 if kind:
                     candidate(page, title, href, kind, [product], page['url'] if looks_like_product_page(page['url']) else None)

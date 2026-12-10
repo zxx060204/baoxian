@@ -25,6 +25,25 @@ from .chinalife_adapter import ChinaLifeAdapter
 from .company_adapter import CompanyAdapter
 from .company_gateway import CompanyHttpGateway
 from .cpic_adapter import CpicLifeAdapter
+from .fzgw_adapter import FzgwCatalogAdapter
+from .greatlife_adapter import GreatlifeAdapter
+from .harbourlife_adapter import HarbourLifeAdapter
+from .panda_adapter import PandaLifeAdapter
+from .beijinglife_adapter import BeijingLifeAdapter
+from .tongfang_adapter import TongfangAdapter
+from .xingfu_adapter import XingfuAdapter
+from .zhujiang_adapter import ZhujiangAdapter
+from .hetai_adapter import HetaiAdapter
+from .qianhai_adapter import QianhaiAdapter
+from .starrchina_adapter import StarrChinaAdapter
+from .sompo_adapter import SompoJapanAdapter
+from .capli_adapter import CapliAdapter
+from .chinahuanong_adapter import ChinahuanongAdapter
+from .fubon_adapter import FubonAdapter
+from .gynybx_adapter import GynybxAdapter
+from .aaic_adapter import AaicAdapter
+from .aig_property_adapter import AigPropertyAdapter
+from .sunlifeeverbright_adapter import SunlifeEverbrightAdapter
 from .legacy_catalog import LegacyCatalog
 from .nci_adapter import NciAdapter
 from .official_catalog import CatalogAdapter
@@ -86,6 +105,17 @@ from .fundelife_adapter import FundeLifeAdapter
 from .generalichina_adapter import GeneraliChinaAdapter
 from .manulifesinochem_adapter import ManulifeSinochemAdapter
 from .tkcn_adapter import TkCnAdapter
+from .tokiomarine_adapter import TokiomarineAdapter
+from .swissre_adapter import SwissreAdapter
+from .nipponkoa_adapter import NipponkoaAdapter
+from .generali_adapter import GeneraliAdapter
+from .ejintai_adapter import EjintaiAdapter
+from .champion_adapter import ChampionAdapter
+from .fundins_adapter import FundinsAdapter
+from .beibugulf_adapter import BeibuGulfAdapter
+from .changjiang_adapter import ChangjiangAdapter
+from .kbfgins_adapter import KbfginsAdapter
+from .lloyds_adapter import LloydsAdapter
 
 
 def domain_matches(host, domain):
@@ -130,6 +160,102 @@ REGISTRATIONS = (
     CatalogRegistration('泰康人寿保险有限责任公司', ('taikanglife.com',), TaikangAdapter, key='taikanglife'),
     CatalogRegistration('新华人寿保险股份有限公司', ('newchinalife.com',), NciAdapter, key='newchinalife'),
     CatalogRegistration('阳光人寿保险股份有限公司', ('life.sinosig.com',), SunLifeAdapter, key='sinosiglife'),
+    # 长城人寿在售／停售两本目录走 iframe 里的服务端表格（&page=N），附件是行内下拉链接。
+    CatalogRegistration('长城人寿保险股份有限公司', ('greatlife.cn',), GreatlifeAdapter, key='greatlife'),
+    # 光大永明产品基本信息下分在售／停售两本目录，列表为 ul.bxcp_list_ul，分页在 {module}-{page}.html。
+    CatalogRegistration('光大永明人寿保险有限公司', ('sunlife-everbright.com',), SunlifeEverbrightAdapter,
+                        key='sunlifeeverbright'),
+    # 海港人寿把四类材料各自做成一个栏目（11145–11148），每栏单页列出产品行。
+    CatalogRegistration('海港人寿保险股份有限公司', ('harbourlife.com.cn',), HarbourLifeAdapter,
+                        key='harbourlife'),
+    # 国宝人寿没有披露表格：产品中心按个人／法人两个频道列产品卡片，条款在各自详情页。
+    CatalogRegistration('国宝人寿保险股份有限公司', ('panda-assets.com',), PandaLifeAdapter,
+                        key='panda'),
+    # 同方全球只有产品博览五个分类＋详情页，四类材料官网不放，适配器按缺失报。
+    CatalogRegistration('同方全球人寿保险有限公司', ('aegonthtf.com',), TongfangAdapter,
+                        key='tongfang'),
+    # 北京人寿产品基本信息是一张表：条款／费率／现价／说明四列各自挂下载链接。
+    CatalogRegistration('北京人寿保险股份有限公司', ('beijinglife.com.cn',), BeijingLifeAdapter,
+                        key='beijinglife'),
+    # 幸福人寿产品基本信息是服务端表格（list_25_26_N.html），材料链接在行内下拉盒里。
+    CatalogRegistration('幸福人寿保险股份有限公司', ('happyinsurance.com.cn',), XingfuAdapter,
+                        key='xingfu'),
+    # 珠江人寿目录由前端渲染，数据走 eservice 子域的 aboutAndMessage 接口（type=22）。
+    CatalogRegistration('珠江人寿保险股份有限公司', ('prlife.com.cn',), ZhujiangAdapter,
+                        key='zhujiang'),
+    # 和泰人寿产品目录是 Nuxt 单页，数据走 owmsProxy 的 POST getProductClauseList。
+    CatalogRegistration('和泰人寿保险股份有限公司', ('htlic.com',), HetaiAdapter, key='hetai'),
+    # 前海人寿整页前端渲染，在售／停售靠点标签切换，必须走渲染通道。
+    CatalogRegistration('前海人寿保险股份有限公司', ('foresealife.com',), QianhaiAdapter,
+                        key='qianhai'),
+    # 史带财险产品披露分成人身险、财产险、停售公告三本，表格体由脚本填，必须渲染后取。
+    CatalogRegistration('史带财产保险股份有限公司', ('starrchina.cn',), StarrChinaAdapter,
+                        key='starrchina'),
+    # 日本财险「商品信息」是一张两列表，右列是条款/说明书等 PDF 串在一起。
+    CatalogRegistration('日本财产保险（中国）有限公司', ('sompo-cn.com',), SompoJapanAdapter,
+                        key='sompo'),
+    # 长安责任产品基本信息十行一页，第 N 页是 /cpjbxx_N，条款地址藏在 showPdf 的第二个参数里。
+    CatalogRegistration('长安责任保险股份有限公司', ('capli.com.cn',), CapliAdapter,
+                        key='capli'),
+    # 华农产品基本信息十二行一页，分页参数 p 是行偏移而不是页码。
+    CatalogRegistration('华农财产保险股份有限公司', ('chinahuanong.com.cn',), ChinahuanongAdapter,
+                        key='chinahuanong'),
+    # 富邦的「产品条款」页把 PDF 文件名放进 productsClause() 里，实际地址是 UIReadFTPFile 跳转。
+    CatalogRegistration('富邦财产保险有限公司', ('fubon.com.cn',), FubonAdapter, key='fubon'),
+    # 国元农业目录只有两张清单入口，清单详情页挂着 Excel 与几百份条款附件，按子目录展开。
+    CatalogRegistration('国元农业保险股份有限公司', ('gynybx.com.cn',), GynybxAdapter,
+                        key='gynybx'),
+    # 太平洋安信农险整页一次给全，按品种手风琴分组，条款直链集团文件库。
+    CatalogRegistration('太平洋安信农业保险股份有限公司', ('aaic.com.cn',), AaicAdapter,
+                        key='aaic'),
+    # 美亚（AIG 中国）产品基本是一段 AEM 富文本，必须渲染滚到底才出条目，标题常被拆成两个 a。
+    CatalogRegistration('美亚财产保险有限公司', ('aig.com.cn',), AigPropertyAdapter,
+                        key='aig_property'),
+    # 东京海上日动不按产品拆页，整本「产品目录及条款」是一个带日期的 Word 文档。
+    CatalogRegistration('东京海上日动火灾保险（中国）有限公司', ('tokiomarine.com.cn',),
+                        TokiomarineAdapter, key='tokiomarine'),
+    # 瑞再企商把产品拆成在售、停售、停售公告三张表，左列本身即条款或说明书。
+    CatalogRegistration('瑞再企商保险有限公司', ('swissrecorporatesolutions.com.cn',),
+                        SwissreAdapter, key='swissre'),
+    # 日本兴亚目录树整棵内联在脚本变量 jsonData 里，附带被注释掉的旧条目。
+    CatalogRegistration('日本兴亚财产保险（中国）有限公司', ('nipponkoa-cn.com',),
+                        NipponkoaAdapter, key='nipponkoa'),
+    # 中意财险在售/停售两本表，下载链接是站内 PDF 阅读器，file 参数才是真地址。
+    CatalogRegistration('中意财产保险有限公司', ('generali.com.cn',), GeneraliAdapter,
+                        key='generali'),
+    # 锦泰产品目录按一级/二级分类 POST 接口取，一页 10 条，文件地址可由文件 id 直拼。
+    CatalogRegistration('锦泰财产保险股份有限公司', ('ejintai.com',), EjintaiAdapter,
+                        key='ejintai'),
+    # 诚泰 14 个险类各一篇列表页，序号列 rowspan 使 td 数量不定，只能按单元格内容定位。
+    CatalogRegistration('诚泰财产保险股份有限公司', ('champion-ic.com',), ChampionAdapter,
+                        key='champion'),
+    # 富德财险产品目录是一张超长单页，按险类拆成十二张服务端表格，产品状态列直接写在售／停售。
+    CatalogRegistration('富德财产保险股份有限公司', ('fundins.com',), FundinsAdapter,
+                        key='fundins'),
+    # 北部湾财险不逐产品铺开，产品基本信息按险类打包（清单/条款/说明三个整包），列表走 CMS 片段接口。
+    CatalogRegistration('北部湾财产保险股份有限公司', ('bgic.com',), BeibuGulfAdapter,
+                        key='beibugulf'),
+    # 长江财险产品中心只发整包：非车险条款、农险条款各一个 zip，产品风险等级清单一个 pdf。
+    CatalogRegistration('长江财产保险股份有限公司', ('cjbx.com.cn',), ChangjiangAdapter,
+                        key='changjiang'),
+    # 凯本的条款／费率表／说明书全靠三个 POST 接口，直接发 POST 会被拦，
+    # 所以走渲染通道：渲染列表页后在同一页面上下文里按官网相对路径请求，把结果回填 DOM。
+    CatalogRegistration('凯本财产保险（中国）有限公司', ('kbfgins.com.cn',), KbfginsAdapter,
+                        key='kbfgins'),
+    # 劳合社中国是 Angular SPA，正文在 /Data/BaseInfo 的 JSON 里，产品按险种小标题聚行。
+    CatalogRegistration('劳合社保险（中国）有限公司', ('lloyds.com.cn',), LloydsAdapter,
+                        key='lloyds'),
+    # 富泽与君康共用同一个前端（脚本字节一致、路径与标签相同），一套核心按主体登记域名；
+    # 站的目录只能由页面脚本带签名请求回来，所以适配器走浏览器渲染 + 读接口响应。
+    # 附件地址在站点的静态资源前缀下（各主体前缀不同），要单独登记，不能按站点根拼。
+    CatalogRegistration('富泽人寿保险股份有限公司', ('fzlife.com',),
+                        lambda gateway: FzgwCatalogAdapter(gateway, 'https://www.fzlife.com',
+                                                          'https://www.fzlife.com/fzgwimage/'),
+                        key='fzgw_fuzhe'),
+    CatalogRegistration('君康人寿保险股份有限公司', ('jklife.com',),
+                        lambda gateway: FzgwCatalogAdapter(gateway, 'https://www.jklife.com',
+                                                          'https://www.jklife.com/jkgwimage/'),
+                        key='fzgw_junkang'),
 
     # --- 集团站：只认精确主机名，子公司挂在同一父域下也不会被整片吃掉 ---
     CatalogRegistration('中国人民保险集团股份有限公司', ('picc.com', 'picc.com.cn', 'www.picc.com', 'www.picc.com.cn'), PiccGroupAdapter, exact_hosts=True, key='picc_group'),
